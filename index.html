@@ -186,6 +186,7 @@ html[dir="rtl"] body{direction:rtl;text-align:right}html[dir="rtl"] input,html[d
 <button class="btn btn-soft" onclick="scrollToAdminSection('adminWithdrawalHeading')"><span data-admin-key="withdrawals">💳 Withdrawals</span></button>
 <button class="btn btn-soft" onclick="scrollToAdminSection('adminUsersHeading')"><span data-admin-key="users">👥 Users</span></button>
 <button class="btn btn-soft" type="button" onclick="openAdvertiserAdmin()"><span data-admin-key="advertiserManagementShortcut">📢 Advertiser Management</span></button>
+<button class="btn btn-soft" type="button" onclick="scrollToAdminSection('adminAuditLogsGroup')">🧾 Admin Activity Logs</button>
 </div>
 <div id="adminOverview" class="dash-grid" style="grid-template-columns:repeat(auto-fit,minmax(145px,1fr));margin:14px 0">
 <div class="stat"><span data-admin-key="totalUsers">Total Users</span><strong id="adminTotalUsers">—</strong></div>
@@ -193,6 +194,17 @@ html[dir="rtl"] body{direction:rtl;text-align:right}html[dir="rtl"] input,html[d
 <div class="stat"><span data-admin-key="totalWithdrawals">Total Withdrawals</span><strong id="adminTotalWithdrawals">—</strong></div>
 <div class="stat"><span data-admin-key="pendingWithdrawals">Pending Withdrawals</span><strong id="adminPendingWithdrawals">—</strong></div>
 </div>
+<details class="admin-tool-group" id="adminAuditLogsGroup">
+<summary>🧾 Admin Activity Logs / Tarihin Ayyukan Admin</summary>
+<div class="admin-tool-content">
+<p class="empty-note">Tarihin canje-canjen da admin ya yi a database. Wannan sashe admin kawai ne; ba za a iya gyara ko goge logs daga nan ba.</p>
+<div style="display:flex;gap:10px;flex-wrap:wrap;margin:12px 0">
+<label class="field" style="flex:1;min-width:150px;margin:0"><span>Action</span><select id="adminAuditActionFilter" onchange="loadAdminAuditLogs(true)" style="width:100%;padding:12px;border:1px solid #d9e4da;border-radius:11px"><option value="all">All actions</option><option value="INSERT">INSERT</option><option value="UPDATE">UPDATE</option><option value="DELETE">DELETE</option></select></label>
+<label class="field" style="flex:2;min-width:190px;margin:0"><span>Table</span><select id="adminAuditTableFilter" onchange="loadAdminAuditLogs(true)" style="width:100%;padding:12px;border:1px solid #d9e4da;border-radius:11px"><option value="all">All tables</option><option value="ad_campaigns">ad_campaigns</option><option value="ad_packages">ad_packages</option><option value="ad_payment_requests">ad_payment_requests</option><option value="ad_payment_settings">ad_payment_settings</option><option value="advertiser_profiles">advertiser_profiles</option><option value="newsletters">newsletters</option><option value="points_ledger">points_ledger</option><option value="support_requests">support_requests</option><option value="task_submissions">task_submissions</option><option value="tasks">tasks</option><option value="withdrawal_requests">withdrawal_requests</option></select></label>
+</div>
+<div id="adminAuditLogsList" aria-live="polite" class="empty-note">Ana ɗauko tarihin ayyukan admin...</div>
+<div id="adminAuditPagination" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:14px"></div>
+</div></details>
 <details class="admin-tool-group" id="adminTaskManagerGroup"><summary>✓ Task Manager & Task History</summary><div class="admin-tool-content">
 <h3 id="adminTaskHeading" data-admin-key="taskManager">Task Manager</h3>
 <details class="admin-tool-subgroup" id="adminReferralQualificationGroup"><summary>🎯 Referral Commission Tasks</summary><div>
@@ -2103,6 +2115,50 @@ async function submitWithdrawal(e){
   }catch(err){setMessage('withdrawMessage','Ba a iya aika buƙatar ba: '+err.message);}
   finally{if(button){button.disabled=false;button.textContent='Aika buƙatar withdrawal';}}
 }
+let adminAuditPage=0;
+const ADMIN_AUDIT_PAGE_SIZE=25;
+async function loadAdminAuditLogs(resetPage=false){
+  const list=document.getElementById('adminAuditLogsList');
+  const pagination=document.getElementById('adminAuditPagination');
+  if(!list||!pagination)return;
+  if(resetPage)adminAuditPage=0;
+  list.textContent='Ana ɗauko tarihin ayyukan admin...';
+  pagination.innerHTML='';
+  try{
+    const {data:isAdmin,error:adminError}=await supabaseClient.rpc('is_app_admin');
+    if(adminError)throw adminError;
+    if(isAdmin!==true)throw new Error('Admin kawai zai iya ganin wannan tarihin.');
+    const action=document.getElementById('adminAuditActionFilter')?.value||'all';
+    const tableName=document.getElementById('adminAuditTableFilter')?.value||'all';
+    let request=supabaseClient.from('admin_audit_logs')
+      .select('id,actor_id,action,table_name,record_key,changed_fields,before_data,after_data,created_at',{count:'exact'})
+      .order('created_at',{ascending:false})
+      .range(adminAuditPage*ADMIN_AUDIT_PAGE_SIZE,(adminAuditPage+1)*ADMIN_AUDIT_PAGE_SIZE-1);
+    if(action!=='all')request=request.eq('action',action);
+    if(tableName!=='all')request=request.eq('table_name',tableName);
+    const {data:rows,error,count}=await request;
+    if(error)throw error;
+    if(!rows?.length){
+      list.innerHTML='<p class="empty-note">Babu tarihin da ya dace da wannan zaɓin tukuna.</p>';
+      pagination.textContent='0 records';
+      return;
+    }
+    list.innerHTML=rows.map(row=>{
+      const when=new Date(row.created_at).toLocaleString('en-NG',{dateStyle:'medium',timeStyle:'short'});
+      const fields=Array.isArray(row.changed_fields)?row.changed_fields.join(', '):'—';
+      const record=JSON.stringify(row.record_key??{},null,2);
+      const before=JSON.stringify(row.before_data??{},null,2);
+      const after=JSON.stringify(row.after_data??{},null,2);
+      return '<article class="admin-campaign-review"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"><div><span class="tag">'+escapeHtml(row.action)+'</span> <b>'+escapeHtml(row.table_name)+'</b></div><small>'+escapeHtml(when)+'</small></div><p style="margin:9px 0 4px"><b>Changed fields:</b> '+escapeHtml(fields)+'</p><small>Admin ID: '+escapeHtml(row.actor_id||'—')+'</small><details style="margin-top:10px"><summary style="cursor:pointer;font-weight:750">Record key & change details</summary><div class="admin-campaign-facts"><div><small>Record key</small><pre style="white-space:pre-wrap;overflow-wrap:anywhere;margin:0">'+escapeHtml(record)+'</pre></div><div><small>Before</small><pre style="white-space:pre-wrap;overflow-wrap:anywhere;margin:0">'+escapeHtml(before)+'</pre></div><div><small>After</small><pre style="white-space:pre-wrap;overflow-wrap:anywhere;margin:0">'+escapeHtml(after)+'</pre></div></div></details></article>';
+    }).join('');
+    const total=Number(count||0);
+    const pages=Math.max(1,Math.ceil(total/ADMIN_AUDIT_PAGE_SIZE));
+    pagination.innerHTML='<small>Showing '+(adminAuditPage*ADMIN_AUDIT_PAGE_SIZE+1)+'–'+Math.min((adminAuditPage+1)*ADMIN_AUDIT_PAGE_SIZE,total)+' of '+total+'</small><div class="admin-review-actions"><button class="btn btn-soft" type="button" '+(adminAuditPage===0?'disabled':'')+' onclick="adminAuditPage=Math.max(0,adminAuditPage-1);loadAdminAuditLogs()">Previous</button><span class="tag">Page '+(adminAuditPage+1)+' / '+pages+'</span><button class="btn btn-soft" type="button" '+(adminAuditPage+1>=pages?'disabled':'')+' onclick="adminAuditPage=Math.min('+(pages-1)+',adminAuditPage+1);loadAdminAuditLogs()">Next</button></div>';
+  }catch(err){
+    list.innerHTML='<p class="noticebox">Ba a iya ɗauko tarihin admin ba: '+escapeHtml(err.message)+'</p>';
+  }
+}
+
 async function loadAdminPanel(){
   const panel=document.getElementById('adminPanel');if(!panel)return;
   try{
@@ -2113,6 +2169,7 @@ async function loadAdminPanel(){
     await loadReferralQualificationTasks();
     await loadAdminNewsletters();
     await loadAdminTaskSubmissions();
+    await loadAdminAuditLogs(true);
     const {data:stats,error:statsError}=await supabaseClient.rpc('admin_dashboard_stats');
     if(statsError)throw statsError;
     const st=Array.isArray(stats)?stats[0]:stats;
