@@ -36,6 +36,18 @@ html[dir="rtl"] body{direction:rtl;text-align:right}html[dir="rtl"] input,html[d
 .admin-review-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .admin-review-actions .btn{min-width:112px;min-height:42px}
 .admin-review-actions .btn-danger{background:#b42318!important;color:#fff!important}
+.admin-user-card{border:1px solid var(--line);border-radius:13px;padding:13px;margin:10px 0;background:#fff}
+.admin-user-meta{min-width:0;overflow-wrap:anywhere}
+.admin-user-actions{display:grid;gap:8px;margin-top:10px}
+.admin-user-actions textarea{width:100%;min-height:68px;padding:10px;border:1px solid #d9e4da;border-radius:10px;resize:vertical}
+.admin-user-buttons{display:flex;flex-wrap:wrap;gap:8px}
+.admin-user-buttons .btn{min-width:120px}
+.admin-user-detail-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:9px;margin:12px 0}
+.admin-user-detail-grid>div{padding:11px;border-radius:10px;background:#f5f9f5;overflow-wrap:anywhere}
+.admin-user-detail-grid small{display:block;color:var(--muted);font-size:11px;font-weight:750;margin-bottom:4px}
+.admin-user-history{border-top:1px solid var(--line);margin-top:14px;padding-top:12px}
+.admin-user-history-row{padding:10px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+@media(max-width:640px){.admin-user-buttons .btn{flex:1;min-width:0}}
 .admin-campaign-review{border:1px solid var(--line);border-radius:14px;padding:14px;margin:12px 0;background:#fff}
 .admin-campaign-preview{display:grid;grid-template-columns:minmax(110px,180px) minmax(0,1fr);gap:14px;align-items:start}
 .admin-campaign-preview img{width:100%;max-height:155px;object-fit:cover;border-radius:10px;background:#edf3ed}
@@ -318,7 +330,10 @@ html[dir="rtl"] body{direction:rtl;text-align:right}html[dir="rtl"] input,html[d
 <h3 id="adminWithdrawalHeading" style="margin-top:22px" data-admin-key="withdrawalManagement">Withdrawal Management</h3><div id="adminWithdrawals">Ana duba izinin admin...</div>
 </div></details>
 <details class="admin-tool-group" id="adminUserManagementGroup"><summary>👥 User Management</summary><div class="admin-tool-content">
-<h3 id="adminUsersHeading" style="margin-top:22px" data-admin-key="userManagement">Users Management</h3><p class="empty-note">Jerin masu amfani da points dinsu. Kada a raba bayanan sirri.</p><div id="adminUsers">Ana ɗauko masu amfani...</div>
+<h3 id="adminUsersHeading" style="margin-top:22px" data-admin-key="userManagement">Users Management</h3>
+<p class="empty-note">Duba bayanan profile, points, wallet da referral. Dakatarwa ko dawo da account yana buƙatar dalili; ba zai rage points ko wallet ba.</p>
+<div class="field"><span>Search users (name, username or ID)</span><input id="adminUserSearch" type="search" maxlength="120" placeholder="Nemi mai amfani..." oninput="renderAdminUsers()"></div>
+<div id="adminUsers">Ana ɗauko masu amfani...</div><div id="adminUserDetails" class="settings-card" hidden></div>
 </div></details>
 <hr style="margin:25px 0;border:0;border-top:1px solid var(--line)">
 <details class="admin-tool-group" id="adminAdvertiserManagementGroup"><summary>📢 Advertiser Management</summary><div class="admin-tool-content">
@@ -2159,6 +2174,97 @@ async function loadAdminAuditLogs(resetPage=false){
   }
 }
 
+let adminUserRows = [];
+let adminUserSuspensions = {};
+let adminUserAdminIds = new Set();
+
+async function loadAdminUsers(){
+  const target=document.getElementById('adminUsers'); if(!target)return;
+  target.textContent='Ana ɗauko masu amfani...';
+  const {data:isAdmin,error:adminError}=await supabaseClient.rpc('is_app_admin');
+  if(adminError||!isAdmin){target.textContent='Ba ka da izinin duba wannan sashe.';return;}
+  const {data:users,error}=await supabaseClient.from('profiles').select('id,full_name,username,points,created_at').order('created_at',{ascending:false}).limit(500);
+  if(error){target.textContent='Ba a iya ɗauko users ba: '+error.message;return;}
+  adminUserRows=users||[]; adminUserSuspensions={}; adminUserAdminIds=new Set();
+  const ids=adminUserRows.map(u=>u.id);
+  if(ids.length){
+    const [susp,admins]=await Promise.all([
+      supabaseClient.from('account_suspensions').select('user_id,reason,suspended_at').in('user_id',ids),
+      supabaseClient.from('app_admins').select('user_id').in('user_id',ids)
+    ]);
+    if(susp.error||admins.error){target.textContent='Ba a iya tantance matsayin accounts ba: '+(susp.error||admins.error).message;return;}
+    for(const row of susp.data||[])adminUserSuspensions[row.user_id]=row;
+    adminUserAdminIds=new Set((admins.data||[]).map(x=>x.user_id));
+  }
+  renderAdminUsers();
+}
+function renderAdminUsers(){
+  const target=document.getElementById('adminUsers'); if(!target)return;
+  const term=(document.getElementById('adminUserSearch')?.value||'').trim().toLowerCase();
+  const rows=adminUserRows.filter(u=>!term||[u.full_name,u.username,u.id].some(v=>String(v||'').toLowerCase().includes(term)));
+  if(!rows.length){target.innerHTML='<p class="empty-note">Ba a samu mai amfani da ya dace da binciken ba.</p>';return;}
+  target.innerHTML=rows.map(u=>{
+    const suspended=!!adminUserSuspensions[u.id], protectedAccount=adminUserAdminIds.has(u.id)||u.id===currentUser?.id;
+    const status=suspended?'Suspended':'Active';
+    let html='<article class="admin-user-card"><div class="dashboard-head" style="margin:0"><div class="admin-user-meta"><b data-user-content>'+escapeHtml(u.full_name||'Ba a saka suna ba')+'</b><small>@'+escapeHtml(u.username||'—')+' • Points: '+Number(u.points||0).toLocaleString()+' • '+status+'</small><small>ID: '+escapeHtml(u.id)+'</small></div><span class="tag">'+status+'</span></div>';
+    html+='<div class="admin-user-buttons" style="margin-top:10px"><button type="button" class="btn btn-soft" onclick="loadAdminUserDetails(\''+u.id+'\')">View User Details</button></div>';
+    if(protectedAccount)html+='<p class="empty-note">Ba za a iya dakatar da admin ko account ɗin da ya shiga yanzu ba.</p>';
+    else{
+      html+='<div class="admin-user-actions"><label class="field" style="margin:8px 0 0"><span>Dalilin '+(suspended?'Reactivate':'Suspend')+' (haruffa 10–1000)</span><textarea id="accountReason-'+u.id+'" maxlength="1000" minlength="10" placeholder="Rubuta dalilin da ya dace..."></textarea></label><div class="admin-user-buttons">';
+      html+=suspended?'<button type="button" class="btn btn-green" onclick="adminAccountAction(\''+u.id+'\',\'reactivate\')">Reactivate Account</button>':'<button type="button" class="btn btn-danger" onclick="adminAccountAction(\''+u.id+'\',\'suspend\')">Suspend Account</button>';
+      html+='</div></div>';
+    }
+    return html+'</article>';
+  }).join('');
+}
+async function loadAdminUserDetails(userId){
+  const panel=document.getElementById('adminUserDetails'); if(!panel)return;
+  panel.hidden=false; panel.innerHTML='<b>Ana ɗauko bayanan account...</b>';
+  const {data:isAdmin,error:checkError}=await supabaseClient.rpc('is_app_admin');
+  if(checkError||!isAdmin){panel.textContent='Ba ka da izinin duba bayanan nan.';return;}
+  const [profile,wallet,code,refOut,refIn,rewards,suspension,history]=await Promise.all([
+    supabaseClient.from('profiles').select('id,full_name,username,points,created_at').eq('id',userId).maybeSingle(),
+    supabaseClient.from('wallets').select('balance_kobo').eq('user_id',userId).maybeSingle(),
+    supabaseClient.from('referral_codes').select('code').eq('user_id',userId).maybeSingle(),
+    supabaseClient.from('referrals').select('id,status,created_at').eq('referrer_user_id',userId).order('created_at',{ascending:false}).limit(100),
+    supabaseClient.from('referrals').select('id,status,created_at').eq('referred_user_id',userId).limit(20),
+    supabaseClient.from('referral_rewards').select('id,amount_kobo,created_at').eq('referrer_user_id',userId).order('created_at',{ascending:false}).limit(100),
+    supabaseClient.from('account_suspensions').select('reason,suspended_by,suspended_at').eq('user_id',userId).maybeSingle(),
+    supabaseClient.from('admin_user_actions').select('actor_id,action,reason,created_at').eq('target_user_id',userId).order('created_at',{ascending:false}).limit(50)
+  ]);
+  const failed=[profile,wallet,code,refOut,refIn,rewards,suspension,history].find(r=>r.error);
+  if(failed){panel.innerHTML='<p class="noticebox">Ba a iya ɗauko bayanin account ba: '+escapeHtml(failed.error.message)+'</p>';return;}
+  if(!profile.data){panel.textContent='Ba a sami profile ɗin ba.';return;}
+  const p=profile.data,w=wallet.data,refs=refOut.data||[],qualified=refs.filter(x=>x.status==='qualified').length;
+  const earned=(rewards.data||[]).reduce((sum,x)=>sum+Number(x.amount_kobo||0),0), h=history.data||[], active=suspension.data;
+  let html='<div class="dashboard-head"><div><h3 style="margin:0">User Details</h3><small>'+escapeHtml(p.full_name||'—')+' • '+escapeHtml(p.username||'—')+'</small></div><button type="button" class="btn btn-soft" onclick="document.getElementById(\'adminUserDetails\').hidden=true">Close</button></div>';
+  html+='<div class="admin-user-detail-grid">';
+  html+='<div><small>Profile ID</small>'+escapeHtml(p.id)+'</div><div><small>Joined</small>'+(p.created_at?new Date(p.created_at).toLocaleString():'—')+'</div>';
+  html+='<div><small>Points</small>'+Number(p.points||0).toLocaleString()+'</div><div><small>Wallet balance</small>₦'+(Number(w?.balance_kobo||0)/100).toLocaleString('en-NG',{minimumFractionDigits:2,maximumFractionDigits:2})+'</div>';
+  html+='<div><small>Referral code</small>'+escapeHtml(code.data?.code||'—')+'</div><div><small>People referred</small>'+refs.length+' ('+qualified+' qualified)</div>';
+  html+='<div><small>Referred by someone</small>'+(refIn.data?.length?'Yes':'No')+'</div><div><small>Referral rewards</small>₦'+(earned/100).toLocaleString('en-NG',{minimumFractionDigits:2,maximumFractionDigits:2})+'</div>';
+  html+='<div><small>Account status</small>'+(active?'SUSPENDED':'ACTIVE')+'</div>';
+  if(active)html+='<div><small>Suspended at</small>'+new Date(active.suspended_at).toLocaleString()+'</div><div><small>Suspension reason</small>'+escapeHtml(active.reason)+'</div>';
+  html+='</div><div class="admin-user-history"><h4>Account Action History (latest 50)</h4>';
+  html+=h.length?h.map(x=>'<div class="admin-user-history-row"><b>'+(x.action==='suspend'?'Suspend Account':'Reactivate Account')+'</b><small style="display:block;color:var(--muted)">'+new Date(x.created_at).toLocaleString()+' • Admin ID: '+escapeHtml(x.actor_id)+'</small><div>'+escapeHtml(x.reason)+'</div></div>').join(''):'<p class="empty-note">Babu tarihin dakatarwa ko reactivate tukuna.</p>';
+  panel.innerHTML=html+'</div>';
+  panel.scrollIntoView({behavior:'smooth',block:'start'});
+}
+async function adminAccountAction(userId,action){
+  const reasonEl=document.getElementById('accountReason-'+userId), reason=(reasonEl?.value||'').trim();
+  if(reason.length<10||reason.length>1000){showAppToast('Dalili ya zama tsakanin haruffa 10 zuwa 1000.','error');reasonEl?.focus();return;}
+  const verb=action==='suspend'?'dakatar da wannan account':'dawo da wannan account';
+  if(!window.confirm('Ka tabbatar kana son '+verb+'? Points da wallet ba za su canza ba.'))return;
+  try{
+    const {data,error}=await supabaseClient.functions.invoke('manage-user-account',{body:{action,target_user_id:userId,reason}});
+    if(error){let message=error.message||'Edge Function request failed.';try{const detail=await error.context?.json?.();if(detail?.error)message=detail.error;}catch{}throw new Error(message);}
+    if(data?.success!==true)throw new Error(data?.error||'Ba a tabbatar da aikin ba.');
+    showAppToast(action==='suspend'?'An dakatar da account. Database da Auth sun daidaita.':'An dawo da account. Database da Auth sun daidaita.');
+    await loadAdminUsers();
+    if(!document.getElementById('adminUserDetails')?.hidden)await loadAdminUserDetails(userId);
+  }catch(err){showAppToast('Ba a kammala aikin account ba: '+err.message,'error');await loadAdminUsers();}
+}
+
 async function loadAdminPanel(){
   const panel=document.getElementById('adminPanel');if(!panel)return;
   try{
@@ -2185,11 +2291,7 @@ async function loadAdminPanel(){
     if(!rows||!rows.length){target.textContent=adminT('withdrawalEmpty');}
     else target.innerHTML=rows.map(r=>{const statusKey=({pending:'withdrawalStatusPending',approved:'withdrawalStatusApproved',rejected:'withdrawalStatusRejected',paid:'withdrawalStatusPaid'})[String(r.status).toLowerCase()];const statusLabel=statusKey?adminT(statusKey):r.status;return `<div class="listrow" style="align-items:flex-start"><div><b>₦${(Number(r.amount_kobo)/100).toLocaleString('en-NG',{minimumFractionDigits:2})} — ${escapeHtml(statusLabel)}</b><small><span data-user-content>${escapeHtml(r.bank_name)}</span> • <span data-user-content>${escapeHtml(r.account_name)}</span> • <span data-user-content>${escapeHtml(r.account_number)}</span></small><small>${adminT('withdrawalUser')}: ${escapeHtml(r.user_id)}</small></div><div style="display:flex;gap:6px;flex-wrap:wrap">${r.status==='pending'?`<button class="btn btn-soft" onclick="reviewWithdrawal('${r.id}','approve')">${adminT('withdrawalApprove')}</button><button class="btn btn-soft" onclick="reviewWithdrawal('${r.id}','reject')">${adminT('withdrawalReject')}</button>`:''}${r.status==='approved'?`<button class="btn btn-gold" onclick="markWithdrawalPaid('${r.id}')">${adminT('withdrawalMarkPaid')}</button>`:''}</div></div>`;}).join('');
     await loadAdminAdvertiserTools();
-    const {data:users,error:userError}=await supabaseClient.from('profiles').select('id,full_name,points').order('full_name',{ascending:true}).limit(100);
-    const usersEl=document.getElementById('adminUsers');
-    if(userError){usersEl.textContent='Ba a iya ɗauko users ba: '+userError.message;}
-    else if(!users||!users.length){usersEl.textContent='Babu users tukuna.';}
-    else usersEl.innerHTML=users.map(u=>`<div class="listrow"><div><b data-user-content>${escapeHtml(u.full_name||'Ba a saka suna ba')}</b><small>Points: ${Number(u.points||0)} • ID: ${escapeHtml(u.id)}</small></div><span class="tag">User</span></div>`).join('');
+     await loadAdminUsers();
   }catch(err){panel.style.display='block';document.getElementById('adminWithdrawals').textContent='Admin dashboard error: '+err.message;}
 }
 
