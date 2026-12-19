@@ -2207,7 +2207,7 @@ function renderAdminUsers(){
     const suspended=!!adminUserSuspensions[u.id], protectedAccount=adminUserAdminIds.has(u.id)||u.id===currentUser?.id;
     const status=suspended?'Suspended':'Active';
     let html='<article class="admin-user-card"><div class="dashboard-head" style="margin:0"><div class="admin-user-meta"><b data-user-content>'+escapeHtml(u.full_name||'Ba a saka suna ba')+'</b><small>@'+escapeHtml(u.username||'—')+' • Points: '+Number(u.points||0).toLocaleString()+' • '+status+'</small><small>ID: '+escapeHtml(u.id)+'</small></div><span class="tag">'+status+'</span></div>';
-    html+='<div class="admin-user-buttons" style="margin-top:10px"><button type="button" class="btn btn-soft" onclick="loadAdminUserDetails(\''+u.id+'\')">View User Details</button></div>';
+    html+='<div class="admin-user-buttons" style="margin-top:10px"><button type="button" class="btn btn-soft" onclick="window.loadAdminUserDetails(\''+u.id+'\')">View User Details</button></div>';
     if(protectedAccount)html+='<p class="empty-note">Ba za a iya dakatar da admin ko account ɗin da ya shiga yanzu ba.</p>';
     else{
       html+='<div class="admin-user-actions"><label class="field" style="margin:8px 0 0"><span>Dalilin '+(suspended?'Reactivate':'Suspend')+' (haruffa 10–1000)</span><textarea id="accountReason-'+u.id+'" maxlength="1000" minlength="10" placeholder="Rubuta dalilin da ya dace..."></textarea></label><div class="admin-user-buttons">';
@@ -2250,6 +2250,8 @@ async function loadAdminUserDetails(userId){
   panel.innerHTML=html+'</div>';
   panel.scrollIntoView({behavior:'smooth',block:'start'});
 }
+window.loadAdminUserDetails = loadAdminUserDetails;
+
 async function adminAccountAction(userId,action){
   const reasonEl=document.getElementById('accountReason-'+userId), reason=(reasonEl?.value||'').trim();
   if(reason.length<10||reason.length>1000){showAppToast('Dalili ya zama tsakanin haruffa 10 zuwa 1000.','error');reasonEl?.focus();return;}
