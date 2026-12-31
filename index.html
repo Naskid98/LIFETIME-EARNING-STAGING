@@ -3031,7 +3031,7 @@ async function createStagingMockAdPayment(campaignId){
   }catch(err){showAppToast('Ba a ƙirƙiri Staging Mock Payment ba: '+err.message,'error');}
 }
 async function openAdPaymentProof(path){const {data,error}=await supabaseClient.storage.from('advertiser-payment-proofs').createSignedUrl(path,600);if(error){showAppToast(error.message,'error');return;}window.open(data.signedUrl,'_blank','noopener');}
-async function reviewAdPayment(id,status){const update={status,verified_by:currentUser.id,verified_at:status==='verified'?new Date().toISOString():null};const {error}=await supabaseClient.from('ad_payment_requests').update(update).eq('id',id);if(error)showAppToast(error.message,'error');else showAppToast(status==='verified'?'An tabbatar da biyan kuɗi.':'An ƙi shaidar biyan kuɗi.');await loadAdminAdvertiserTools();}
+async function reviewAdPayment(id,status){if(!['verified','rejected'].includes(status)||!currentUser)return;const update={status,verified_by:status==='verified'?currentUser.id:null,verified_at:status==='verified'?new Date().toISOString():null};const {error}=await supabaseClient.from('ad_payment_requests').update(update).eq('id',id);if(error)showAppToast(error.message,'error');else showAppToast(status==='verified'?'An tabbatar da biyan kuɗi.':'An ƙi shaidar biyan kuɗi.');await loadAdminAdvertiserTools();}
 let appToastTimer=null;
 function showAppToast(message,type='success'){const el=document.getElementById('appToast');if(!el){console.warn(message);return;}el.textContent=String(message||'');el.classList.toggle('error',type==='error');el.classList.add('show');clearTimeout(appToastTimer);appToastTimer=setTimeout(()=>el.classList.remove('show'),4200);}
 let activeSupportReplyId=null;
