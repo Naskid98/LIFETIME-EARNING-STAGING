@@ -18,6 +18,7 @@ begin
 
   if not (
     (old.verification_status = 'pending' and new.verification_status in ('approved','rejected'))
+    or (old.verification_status = 'rejected' and new.verification_status = 'pending')
     or (old.verification_status = 'approved' and new.verification_status = 'suspended')
     or (old.verification_status = 'suspended' and new.verification_status = 'approved')
   ) then
